@@ -1,0 +1,50 @@
+app_name: wol-manager
+train: stable
+app_version: "1.0.0"
+human_version: "1.0.0_1.0.0"
+version: "1.0.0"
+
+# Metadata
+metadata:
+  name: wol-manager
+  description: "Web-based Wake-on-LAN manager for TrueNAS"
+  icon: "https://cdn-icons-png.flaticon.com/512/2956/2956769.png"
+  categories:
+    - "network"
+    - "utilities"
+  home: "https://github.com/thorn11166/truenas-wol-catalog"
+  screenshots: []
+  changelog_url: ""
+  source: "https://github.com/thorn11166/truenas-wol-catalog"
+  tags:
+    - "wol"
+    - "wake-on-lan"
+    - "network"
+  
+# Run as context
+run_as_context:
+  - description: "Container runs as root with NET_RAW capability for Wake-on-LAN"
+    gid: 0
+    group_name: "root"
+    uid: 0
+    user_name: "root"
+
+# Capabilities
+capabilities:
+  - name: NET_RAW
+    description: "Required to send Wake-on-LAN magic packets"
+
+# Security notes
+security_notes:
+  - "This app sends broadcast packets to your local network"
+  - "Ensure target devices have Wake-on-LAN enabled in BIOS/OS"
+
+# Host mounts
+host_mounts: []
+
+# Dependencies
+dependencies: []
+
+# App metadata
+annotations:
+  title: "Wake-on-LAN Manager"

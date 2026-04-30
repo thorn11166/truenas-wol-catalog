@@ -1,0 +1,299 @@
+image:
+  repository: python
+  tag: "3.11-slim"
+  pullPolicy: IfNotPresent
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+containerArgs:
+  - sh
+  - -c
+  - |
+    mkdir -p /app/templates &&
+    cat > /app/app.py << 'PYTHON_END'
+    import os
+    import json
+    import socket
+    import struct
+    from datetime import datetime
+    from flask import Flask, render_template, request, jsonify
+
+    app = Flask(__name__)
+    DATA_DIR = "/app/data"
+    DEVICES_FILE = os.path.join(DATA_DIR, "devices.json")
+
+    def load_devices():
+        if os.path.exists(DEVICES_FILE):
+            with open(DEVICES_FILE, 'r') as f:
+                return json.load(f)
+        return []
+
+    def save_devices(devices):
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(DEVICES_FILE, 'w') as f:
+            json.dump(devices, f, indent=2)
+
+    def send_wol(mac_address, ip_address='255.255.255.255', port=9):
+        try:
+            mac = mac_address.replace(':', '').replace('-', '').replace('.', '')
+            if len(mac) != 12:
+                return False, "Invalid MAC address format"
+            mac_bytes = bytes.fromhex(mac)
+            magic_packet = b'\xff' * 6 + mac_bytes * 16
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.sendto(magic_packet, (ip_address, port))
+            sock.close()
+            return True, f"WOL packet sent to {mac_address}"
+        except Exception as e:
+            return False, f"Error: {str(e)}"
+
+    @app.route('/')
+    def index():
+        return render_template('index.html')
+
+    @app.route('/api/devices', methods=['GET'])
+    def get_devices():
+        return jsonify(load_devices())
+
+    @app.route('/api/devices', methods=['POST'])
+    def add_device():
+        data = request.json
+        devices = load_devices()
+        device = {
+            'id': len(devices) + 1,
+            'name': data.get('name', 'Unknown Device'),
+            'mac': data.get('mac', '').upper(),
+            'ip': data.get('ip', ''),
+            'description': data.get('description', ''),
+            'added': datetime.now().isoformat()
+        }
+        devices.append(device)
+        save_devices(devices)
+        return jsonify({'success': True, 'device': device})
+
+    @app.route('/api/devices/<int:device_id>', methods=['DELETE'])
+    def delete_device(device_id):
+        devices = load_devices()
+        devices = [d for d in devices if d.get('id') != device_id]
+        save_devices(devices)
+        return jsonify({'success': True})
+
+    @app.route('/api/wake/<int:device_id>', methods=['POST'])
+    def wake_device(device_id):
+        devices = load_devices()
+        device = next((d for d in devices if d.get('id') == device_id), None)
+        if not device:
+            return jsonify({'success': False, 'error': 'Device not found'}), 404
+        success, message = send_wol(device['mac'])
+        return jsonify({'success': success, 'message': message, 'device': device})
+
+    @app.route('/api/wake', methods=['POST'])
+    def wake_by_mac():
+        data = request.json
+        mac = data.get('mac', '').upper()
+        ip = data.get('ip', '255.255.255.255')
+        if not mac:
+            return jsonify({'success': False, 'error': 'MAC address required'}), 400
+        success, message = send_wol(mac, ip)
+        return jsonify({'success': success, 'message': message, 'mac': mac})
+
+    if __name__ == '__main__':
+        os.makedirs(DATA_DIR, exist_ok=True)
+        app.run(host='0.0.0.0', port=3000, debug=False)
+    PYTHON_END
+    cat > /app/templates/index.html << 'HTML_END'
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TrueNAS WOL Manager</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; padding: 20px; }
+        .container { max-width: 800px; margin: 0 auto; }
+        h1 { color: white; text-align: center; margin-bottom: 30px; text-shadow: 2px 2px 4px rgba(0,0,0,0.3); }
+        .card { background: white; border-radius: 12px; padding: 24px; margin-bottom: 20px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+        .card h2 { color: #333; margin-bottom: 16px; font-size: 1.3rem; }
+        .form-group { margin-bottom: 16px; }
+        label { display: block; margin-bottom: 6px; color: #555; font-weight: 500; }
+        input[type="text"] { width: 100%; padding: 12px; border: 2px solid #e0e0e0; border-radius: 8px; font-size: 14px; transition: border-color 0.3s; }
+        input[type="text"]:focus { outline: none; border-color: #667eea; }
+        .btn { padding: 12px 24px; border: none; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.3s; text-transform: uppercase; }
+        .btn-primary { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; }
+        .btn-success { background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); color: white; }
+        .btn-danger { background: linear-gradient(135deg, #eb3349 0%, #f45c43 100%); color: white; }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
+        .device-list { list-style: none; }
+        .device-item { background: #f8f9fa; border-radius: 8px; padding: 16px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .device-info h3 { color: #333; margin-bottom: 4px; }
+        .device-info p { color: #666; font-size: 14px; margin: 2px 0; }
+        .device-actions { display: flex; gap: 8px; }
+        .btn-small { padding: 8px 16px; font-size: 12px; }
+        .status { padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; display: none; }
+        .status.show { display: block; }
+        .status.success { background: #d4edda; color: #155724; }
+        .status.error { background: #f8d7da; color: #721c24; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } .device-item { flex-direction: column; align-items: flex-start; gap: 12px; } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>⚡ TrueNAS Wake-on-LAN Manager</h1>
+        <div id="status" class="status"></div>
+        
+        <div class="card">
+            <h2>Quick Wake</h2>
+            <div class="grid">
+                <div class="form-group">
+                    <label>MAC Address</label>
+                    <input type="text" id="quick-mac" placeholder="AA:BB:CC:DD:EE:FF">
+                </div>
+                <div class="form-group">
+                    <label>IP (optional)</label>
+                    <input type="text" id="quick-ip" placeholder="255.255.255.255">
+                </div>
+            </div>
+            <button class="btn btn-success" onclick="quickWake()">Wake Up</button>
+        </div>
+        
+        <div class="card">
+            <h2>Add Device</h2>
+            <div class="form-group">
+                <label>Device Name</label>
+                <input type="text" id="device-name" placeholder="My Gaming PC">
+            </div>
+            <div class="grid">
+                <div class="form-group">
+                    <label>MAC Address</label>
+                    <input type="text" id="device-mac" placeholder="AA:BB:CC:DD:EE:FF">
+                </div>
+                <div class="form-group">
+                    <label>IP Address</label>
+                    <input type="text" id="device-ip" placeholder="192.168.1.100">
+                </div>
+            </div>
+            <button class="btn btn-primary" onclick="addDevice()">Add Device</button>
+        </div>
+        
+        <div class="card">
+            <h2>Saved Devices</h2>
+            <div id="device-list"><p style="color: #666; text-align: center;">Loading...</p></div>
+        </div>
+    </div>
+    
+    <script>
+        function showStatus(msg, type) {
+            const s = document.getElementById('status');
+            s.textContent = msg;
+            s.className = 'status ' + type + ' show';
+            setTimeout(() => s.classList.remove('show'), 5000);
+        }
+        
+        async function loadDevices() {
+            try {
+                const r = await fetch('/api/devices');
+                const devices = await r.json();
+                const list = document.getElementById('device-list');
+                if (devices.length === 0) {
+                    list.innerHTML = '<p style="color: #666; text-align: center;">No devices saved yet.</p>';
+                    return;
+                }
+                list.innerHTML = '<ul class="device-list">' + devices.map(d => `
+                    <li class="device-item">
+                        <div class="device-info">
+                            <h3>${d.name}</h3>
+                            <p><strong>MAC:</strong> ${d.mac}</p>
+                            <p><strong>IP:</strong> ${d.ip || 'Not set'}</p>
+                        </div>
+                        <div class="device-actions">
+                            <button class="btn btn-success btn-small" onclick="wakeDevice(${d.id})">Wake</button>
+                            <button class="btn btn-danger btn-small" onclick="deleteDevice(${d.id})">Delete</button>
+                        </div>
+                    </li>
+                `).join('') + '</ul>';
+            } catch (e) { console.error(e); }
+        }
+        
+        async function quickWake() {
+            const mac = document.getElementById('quick-mac').value.trim();
+            const ip = document.getElementById('quick-ip').value.trim() || '255.255.255.255';
+            if (!mac) { showStatus('Enter MAC address', 'error'); return; }
+            try {
+                const r = await fetch('/api/wake', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({mac, ip}) });
+                const result = await r.json();
+                showStatus(result.message, result.success ? 'success' : 'error');
+            } catch (e) { showStatus('Error: ' + e.message, 'error'); }
+        }
+        
+        async function addDevice() {
+            const name = document.getElementById('device-name').value.trim();
+            const mac = document.getElementById('device-mac').value.trim();
+            const ip = document.getElementById('device-ip').value.trim();
+            if (!name || !mac) { showStatus('Enter name and MAC', 'error'); return; }
+            try {
+                const r = await fetch('/api/devices', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name, mac, ip}) });
+                const result = await r.json();
+                if (result.success) {
+                    showStatus('Device added!', 'success');
+                    document.getElementById('device-name').value = '';
+                    document.getElementById('device-mac').value = '';
+                    document.getElementById('device-ip').value = '';
+                    loadDevices();
+                }
+            } catch (e) { showStatus('Error: ' + e.message, 'error'); }
+        }
+        
+        async function wakeDevice(id) {
+            try {
+                const r = await fetch('/api/wake/' + id, {method: 'POST'});
+                const result = await r.json();
+                showStatus(result.message, result.success ? 'success' : 'error');
+            } catch (e) { showStatus('Error: ' + e.message, 'error'); }
+        }
+        
+        async function deleteDevice(id) {
+            if (!confirm('Delete this device?')) return;
+            try {
+                const r = await fetch('/api/devices/' + id, {method: 'DELETE'});
+                const result = await r.json();
+                if (result.success) { showStatus('Device deleted', 'success'); loadDevices(); }
+            } catch (e) { showStatus('Error: ' + e.message, 'error'); }
+        }
+        
+        document.addEventListener('DOMContentLoaded', loadDevices);
+    </script>
+</body>
+</html>
+    HTML_END
+    pip install flask && python3 /app/app.py
+
+ports:
+  - name: web
+    containerPort: 3000
+    hostPort: 3000
+    protocol: TCP
+
+volumes:
+  - name: data
+    type: hostPath
+    hostPath: /mnt/tank/apps/wol-manager/data
+    mountPath: /app/data
+
+capabilities:
+  add:
+    - NET_RAW
+
+restartPolicy: Always
+
+securityContext:
+  runAsUser: 0
+  runAsGroup: 0

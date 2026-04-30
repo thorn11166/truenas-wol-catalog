@@ -1,0 +1,22 @@
+groups:
+  - name: "WOL Manager Configuration"
+    description: "Configure Wake-on-LAN Manager"
+
+questions:
+  - variable: TZ
+    group: "WOL Manager Configuration"
+    label: "Timezone"
+    schema:
+      type: string
+      default: "America/Chicago"
+      required: true
+
+  - variable: web_port
+    group: "WOL Manager Configuration"
+    label: "Web UI Port"
+    schema:
+      type: int
+      default: 3000
+      min: 1024
+      max: 65535
+      required: true

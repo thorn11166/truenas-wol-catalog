@@ -1,0 +1,14 @@
+{
+  "catalog": {
+    "id": "wol-catalog",
+    "title": "Wake-on-LAN Catalog",
+    "description": "TrueNAS apps for Wake-on-LAN management",
+    "version": "1.0.0",
+    "maintainers": [
+      {
+        "name": "OpenClaw",
+        "email": "admin@openclaw.ai"
+      }
+    ]
+  }
+}
